@@ -1,0 +1,129 @@
+# MicroShop dev - moi truong local cho tat ca service trong thu muc nay.
+#
+#   Chi chay DB (de chay service trong IDE):  docker compose up -d product-db
+#   Chay tat ca:                              docker compose up -d --build
+#   Chay 1 service + DB cua no:               docker compose up -d --build product-service
+#   Xoa sach (ca data):                       docker compose down -v
+#
+# Database per service: moi service co 1 container Postgres rieng (volume, user, mat khau rieng).
+# Flyway trong tung service tu tao bang + nap du lieu mau khi service khoi dong lan dau.
+#
+# Port tren may host:
+#   Service:  8080 api-gateway (cong vao chung), 8081 product-service, 8082 order-service
+#   Postgres: 5433 product-db,      5434 order-db
+#   (Con trong de dung cho service sau: 5432 auth-db, 5435 payment-db, 5436 notification-db)
+#
+# ===== THEM SERVICE MOI (vd payment-service) =====
+#   1. Them DB:
+#        payment-db:
+#          <<: *postgres
+#          environment: { POSTGRES_DB: payment_db, POSTGRES_USER: payment_svc, POSTGRES_PASSWORD: payment_pwd }
+#          ports: ["5435:5432"]
+#          volumes: [payment-db-data:/var/lib/postgresql]
+#   2. Them service:
+#        payment-service:
+#          <<: *service
+#          build: ./payment-service
+#          environment: { <<: *service-env, DB_HOST: payment-db }
+#          ports: ["8083:8083"]
+#          healthcheck: { <<: *service-healthcheck, test: ["CMD", "healthcheck", "8083"] }
+#          depends_on: { payment-db: { condition: service_healthy } }
+#   3. Khai bao volume "payment-db-data" o cuoi file.
+
+name: microshop-dev
+
+# ---------------------------------------------------------------- cau hinh dung chung
+# Cau hinh chung cho moi Postgres: chi can dat environment, ports, volumes rieng.
+x-postgres: &postgres
+  image: postgres:18
+  restart: unless-stopped
+  mem_limit: 256m
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+# Cau hinh chung cho moi service Spring Boot.
+x-service: &service
+  restart: unless-stopped
+  mem_limit: 512m
+  environment: &service-env
+    DB_PORT: "5432"                 # trong mang docker moi Postgres deu nghe 5432; DB_HOST dat rieng tung service
+
+# Healthcheck chung: script healthcheck.sh trong image goi /actuator/health; chi can doi port trong "test".
+x-service-healthcheck: &service-healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 40
+  start_period: 20s
+
+services:
+  # ---------------------------------------------------------------- databases (1 service = 1 Postgres)
+  # Mo bang DBeaver/pgAdmin: localhost:5433, product_db / product_svc / product_pwd
+  product-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: product_db
+      POSTGRES_USER: product_svc
+      POSTGRES_PASSWORD: product_pwd
+    ports: ["5433:5432"]
+    # Postgres 18 luu data trong /var/lib/postgresql/18/docker -> mount thu muc cha
+    volumes: [product-db-data:/var/lib/postgresql]
+
+  # Mo bang DBeaver/pgAdmin: localhost:5434, order_db / order_svc / order_pwd
+  order-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: order_db
+      POSTGRES_USER: order_svc
+      POSTGRES_PASSWORD: order_pwd
+    ports: ["5434:5432"]
+    volumes: [order-db-data:/var/lib/postgresql]
+
+  # ---------------------------------------------------------------- services
+  product-service:
+    <<: *service
+    build: ./product-service
+    environment:
+      <<: *service-env
+      DB_HOST: product-db
+    ports: ["8081:8081"]
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD", "healthcheck", "8081"]
+    depends_on:
+      product-db: { condition: service_healthy }
+
+  order-service:
+    <<: *service
+    build: ./order-service
+    environment:
+      <<: *service-env
+      DB_HOST: order-db
+      PRODUCT_SERVICE_URL: http://product-service:8081   # goi product-service qua Docker DNS
+    ports: ["8082:8082"]
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD", "healthcheck", "8082"]
+    depends_on:
+      order-db: { condition: service_healthy }
+      product-service: { condition: service_healthy }
+
+  # Cong vao duy nhat: client chi can goi http://localhost:8080/api/** (Swagger chung: /swagger-ui.html)
+  api-gateway:
+    <<: *service
+    build: ./api-gateway
+    environment:
+      PRODUCT_SERVICE_URL: http://product-service:8081
+      ORDER_SERVICE_URL: http://order-service:8082
+    ports: ["8080:8080"]
+    healthcheck:
+      <<: *service-healthcheck
+      test: ["CMD", "healthcheck", "8080"]
+    # Khong doi service phia sau healthy: gateway van chay, service nao chet thi circuit breaker tra 503
+    depends_on: [product-service, order-service]
+
+volumes:
+  product-db-data:
+  order-db-data:

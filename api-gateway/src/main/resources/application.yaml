@@ -1,0 +1,75 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000      # ms
+            response-timeout: 5s
+          # Tam thoi CHUA co xac thuc: gateway chi forward nguyen request (ke ca header X-User-Id).
+          # Khi gan lai BFF: them default-filters RemoveRequestHeader=Cookie, SaveSession, TokenRelay, RequestRateLimiter.
+          routes:
+            - id: product-service
+              uri: ${PRODUCT_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/products/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: product, fallbackUri: "forward:/fallback/product-service" }
+                - name: Retry               # chi retry GET (idempotent), KHONG retry POST tao don!
+                  args: { retries: 2, methods: GET, series: SERVER_ERROR }
+
+            - id: order-service
+              uri: ${ORDER_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/cart/**,/api/orders/**,/api/admin/orders/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: order, fallbackUri: "forward:/fallback/order-service" }
+
+            # Swagger tap trung: /v3/api-docs/{service} -> /v3/api-docs cua service do.
+            - id: product-api-docs
+              uri: ${PRODUCT_SERVICE_URL:http://localhost:8081}
+              predicates: [ "Path=/v3/api-docs/product-service" ]
+              filters: [ "SetPath=/v3/api-docs" ]
+            - id: order-api-docs
+              uri: ${ORDER_SERVICE_URL:http://localhost:8082}
+              predicates: [ "Path=/v3/api-docs/order-service" ]
+              filters: [ "SetPath=/v3/api-docs" ]
+
+# Swagger UI chung: http://localhost:8080/swagger-ui.html (chon service o dropdown goc tren ben phai).
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls-primary-name: product-service
+    urls:
+      - { name: product-service, url: /v3/api-docs/product-service }
+      - { name: order-service, url: /v3/api-docs/order-service }
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway   # /actuator/gateway/routes: xem route dang nap
+  endpoint:
+    gateway:
+      access: read-only
