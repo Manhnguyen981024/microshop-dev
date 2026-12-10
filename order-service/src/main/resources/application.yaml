@@ -22,6 +22,19 @@ spring:
   mvc:
     problemdetails:
       enabled: true           # loi tra ve application/problem+json (RFC 9457)
+  kafka:
+    # Chay trong IDE: localhost:9092 (docker compose up -d kafka)
+    # Chay trong docker compose: KAFKA_BOOTSTRAP=kafka:29092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all               # chi coi la gui xong khi broker da ghi
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 microshop:
   # Dia chi product-service. Trong docker compose: http://product-service:8081

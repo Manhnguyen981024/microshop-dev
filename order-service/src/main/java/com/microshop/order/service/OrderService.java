@@ -2,6 +2,7 @@ package com.microshop.order.service;
 
 import com.microshop.order.dto.OrderResponse;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,4 +22,10 @@ public interface OrderService {
 
     /** 100 don gan nhat cua moi user (trang quan tri). */
     List<OrderResponse> findAll();
+
+    /** Kafka PaymentSucceeded: PAYMENT_PROCESSING -> PAID, phat OrderPaid. Sai trang thai thi bo qua. */
+    void markPaid(UUID orderId, BigDecimal amount);
+
+    /** Kafka PaymentFailed: PAYMENT_PROCESSING -> PAYMENT_FAILED, phat OrderPaymentFailed. Sai trang thai thi bo qua. */
+    void markPaymentFailed(UUID orderId, String reason);
 }

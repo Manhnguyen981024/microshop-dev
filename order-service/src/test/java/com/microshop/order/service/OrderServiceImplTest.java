@@ -6,6 +6,7 @@ import com.microshop.order.dto.OrderResponse;
 import com.microshop.order.entity.CartItem;
 import com.microshop.order.entity.Order;
 import com.microshop.order.exception.InvalidRequestException;
+import com.microshop.order.messaging.OrderEventPublisher;
 import com.microshop.order.repository.CartItemRepository;
 import com.microshop.order.repository.OrderRepository;
 import com.microshop.order.service.impl.OrderServiceImpl;
@@ -37,6 +38,8 @@ class OrderServiceImplTest {
     CartItemRepository cartItemRepository;
     @Mock
     ProductClient productClient;
+    @Mock
+    OrderEventPublisher events;
 
     @InjectMocks
     OrderServiceImpl service;

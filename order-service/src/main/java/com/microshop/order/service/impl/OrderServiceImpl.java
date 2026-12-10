@@ -6,8 +6,11 @@ import com.microshop.order.dto.OrderItemResponse;
 import com.microshop.order.dto.OrderResponse;
 import com.microshop.order.entity.CartItem;
 import com.microshop.order.entity.Order;
+import com.microshop.order.entity.OrderStatus;
+import com.microshop.order.event.OrderEvent;
 import com.microshop.order.exception.InvalidRequestException;
 import com.microshop.order.exception.NotFoundException;
+import com.microshop.order.messaging.OrderEventPublisher;
 import com.microshop.order.repository.CartItemRepository;
 import com.microshop.order.repository.OrderRepository;
 import com.microshop.order.service.OrderService;
@@ -16,6 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +36,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderRepository orderRepository;
     private final CartItemRepository cartItemRepository;
     private final ProductClient productClient;
+    private final OrderEventPublisher events;
 
     @Override
     @Transactional
@@ -55,6 +61,8 @@ public class OrderServiceImpl implements OrderService {
         cartItemRepository.deleteByUserId(userId);
 
         log.info("Order {} placed by {} total={}", order.getId(), username, order.getTotalAmount());
+        events.publish(new OrderEvent.OrderPlaced(UUID.randomUUID(), order.getId(), userId, username,
+                order.getTotalAmount(), order.getItems().size(), Instant.now()));
         return toResponse(order);
     }
 
@@ -72,6 +80,34 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public List<OrderResponse> findAll() {
         return orderRepository.findTop100ByOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
+    }
+
+    @Override
+    @Transactional
+    public void markPaid(UUID orderId, BigDecimal amount) {
+        orderRepository.findById(orderId).ifPresent(order -> {
+            if (order.moveTo(OrderStatus.PAID, null)) {
+                log.info("Order {} PAID", orderId);
+                events.publish(new OrderEvent.OrderPaid(UUID.randomUUID(), orderId, order.getUserId(),
+                        order.getUsername(), amount, Instant.now()));
+            } else {
+                log.warn("Ignore PaymentSucceeded for order {} in status {}", orderId, order.getStatus());
+            }
+        });
+    }
+
+    @Override
+    @Transactional
+    public void markPaymentFailed(UUID orderId, String reason) {
+        orderRepository.findById(orderId).ifPresent(order -> {
+            if (order.moveTo(OrderStatus.PAYMENT_FAILED, reason)) {
+                log.info("Order {} PAYMENT_FAILED: {}", orderId, reason);
+                events.publish(new OrderEvent.OrderPaymentFailed(UUID.randomUUID(), orderId, order.getUserId(),
+                        order.getUsername(), reason, Instant.now()));
+            } else {
+                log.warn("Ignore PaymentFailed for order {} in status {}", orderId, order.getStatus());
+            }
+        });
     }
 
     private OrderResponse toResponse(Order o) {
