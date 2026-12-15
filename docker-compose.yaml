@@ -82,7 +82,25 @@ services:
     ports: ["5434:5432"]
     volumes: [order-db-data:/var/lib/postgresql]
 
+  # Mo bang DBeaver/pgAdmin: localhost:5434, order_db / order_svc / order_pwd
+  auth-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: auth_svc
+      POSTGRES_PASSWORD: auth_pwd
+    ports: [ "5435:5432" ]
+    volumes: [ auth-db-data:/var/lib/postgresql ]
+
   # ---------------------------------------------------------------- infrastructure
+  redis:
+    image: redis:8-alpine
+    ports: [ "6379:6379" ]
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   kafka:
     image: apache/kafka:4.2.0
     # KRaft mode: khong can Zookeeper. 1 node vua la broker vua la controller.
@@ -120,6 +138,23 @@ services:
       kafka: { condition: service_healthy }
 
   # ---------------------------------------------------------------- services
+  auth-service:
+    <<: *service
+    build: ./auth-service
+    environment:
+      <<: *service-env
+      DB_HOST: auth-db
+      AUTH_ISSUER: http://localhost:9000
+      GATEWAY_URL: http://localhost:8080
+      # Tao OAuth App tren GitHub (xem README) roi dat trong file .env
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-change-me}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-change-me}
+      ADMIN_GITHUB_LOGINS: ${ADMIN_GITHUB_LOGINS:-}
+    ports: [ "9000:9000" ]
+    healthcheck: { test: [ "CMD", "healthcheck", "9000" ], interval: 5s, timeout: 3s, retries: 40, start_period: 20s }
+    depends_on:
+      auth-db: { condition: service_healthy }
+
   product-service:
     <<: *service
     build: ./product-service
@@ -167,4 +202,5 @@ services:
 volumes:
   product-db-data:
   order-db-data:
+  auth-db-data:
   kafkadata:
