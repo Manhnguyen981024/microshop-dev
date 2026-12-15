@@ -51,10 +51,10 @@ sequenceDiagram
 ## 1. Khởi động auth-service (chạy một lần)
 
 1. **Flyway** chạy `V1`, `V2`, `V3` để tạo `app_user`, `app_user_role`, `oauth2_registered_client`, `oauth2_authorization`, `oauth2_authorization_consent` và `signing_key`. Sau đó Hibernate chạy `ddl-auto: validate`, chỉ kiểm tra entity có khớp schema.
-2. **Bean `jwkSource`** (`AuthorizationServerConfig.jwkSource`) gọi `SigningKeyStore.loadOrCreate()`:
-   - Chạy `SELECT kid, public_key, private_key FROM signing_key ORDER BY created_at DESC LIMIT 1`.
+2. **Bean `jwkSource`** (`AuthorizationServerConfig.jwkSource`) gọi `SigningKeyService.getOrCreateSigningKey()` (`SigningKeyServiceImpl`):
+   - `SigningKeyRepository.findFirstByOrderByCreatedAtDesc()`, tức `SELECT ... FROM signing_key ORDER BY created_at DESC LIMIT 1`.
    - Nếu có bản ghi thì `toRsaKey()`: giải mã Base64, dựng `X509EncodedKeySpec` (public) và `PKCS8EncodedKeySpec` (private), rồi tạo `RSAKey` của Nimbus với `keyID = kid`.
-   - Nếu chưa có thì `createAndStore()`: `KeyPairGenerator("RSA").initialize(2048)`, `kid = UUID`, rồi **INSERT `signing_key`**.
+   - Nếu chưa có thì `createAndStore()`: `KeyPairGenerator("RSA").initialize(2048)`, `kid = UUID`, rồi `signingKeyRepository.save(new SigningKey(...))`: **INSERT `signing_key`**.
    - Kết quả bọc trong `JWKSet` và giữ **trong RAM**.
    - Khóa nằm trong DB nên restart auth-service **không làm vô hiệu** các token đang lưu hành.
 3. **`BootstrapData.run()`** chạy trong `@Transactional` và idempotent (chỉ tạo khi chưa có):
@@ -64,7 +64,35 @@ sequenceDiagram
      - `requireProofKey = true` (bắt buộc PKCE), `requireAuthorizationConsent = false`
      - access token 5 phút, refresh token 8 giờ, `reuseRefreshTokens = false` (xoay vòng refresh token)
    - `registerOrderServiceClient()` tạo client `order-service`: grant `client_credentials`, scope `product.read`.
-   - `createDemoUser("user" | "admin")` **INSERT `app_user`** (provider `LOCAL`, password bcrypt) và **INSERT `app_user_role`**.
+   - `userService.createLocalUserIfMissing("user" | "admin", ...)` **INSERT `app_user`** (provider `LOCAL`, password bcrypt) và **INSERT `app_user_role`**.
+
+### Cấu trúc code (3 tầng: controller → service → repository)
+
+```
+com.microshop.auth
+├── AuthServiceApplication
+├── controller/          Nhận request, validate, gọi service. Không chứa nghiệp vụ
+│   ├── LoginController          GET /login (trang Thymeleaf)
+│   └── UserController           /api/users/me, /api/admin/users, PUT /api/admin/users/{id}/roles
+├── service/             Nghiệp vụ. Controller và lớp security chỉ phụ thuộc vào interface
+│   ├── UserService, SigningKeyService
+│   ├── impl/
+│   │   ├── UserServiceImpl          tra cứu user, đổi role, tạo/cập nhật user GitHub, tạo user demo
+│   │   └── SigningKeyServiceImpl    sinh/nạp khóa RSA ký JWT
+│   └── security/        Cài đặt các interface của Spring Security, gọi xuống UserService
+│       ├── GithubOAuth2UserService  profile GitHub → UserService.loginWithGithub → principal
+│       ├── LocalUserDetailsService  form login: UserService.findLocalUser → UserDetails
+│       └── JwtTokenCustomizer       thêm claim roles, preferred_username... trước khi ký JWT
+├── repository/          Spring Data JPA
+│   ├── AppUserRepository        bảng app_user, app_user_role
+│   └── SigningKeyRepository     bảng signing_key
+├── entity/              AppUser, SigningKey, Role, AuthProvider
+├── dto/                 UserResponse, ChangeRolesRequest
+├── exception/           UserNotFoundException, GlobalExceptionHandler (404 dạng ProblemDetail)
+└── config/              AuthorizationServerConfig, WebSecurityConfig, BootstrapData, AuthProperties, OpenApiConfig
+```
+
+> Các bảng `oauth2_*` không có entity: Spring Authorization Server tự đọc ghi qua `JdbcRegisteredClientRepository`, `JdbcOAuth2AuthorizationService` và `JdbcOAuth2AuthorizationConsentService` (khai báo trong `AuthorizationServerConfig`).
 
 ### Ba SecurityFilterChain trong auth-service
 
@@ -118,11 +146,12 @@ Request khớp **chain 1** (`securityMatcher(as.getEndpointsMatcher())`):
    - `POST https://github.com/login/oauth/access_token` để lấy access token **opaque** của GitHub.
    - Gọi **`GithubOAuth2UserService.loadUser(request)`** (`@Transactional`):
      - `delegate.loadUser()` gọi `DefaultOAuth2UserService`, tức `GET https://api.github.com/user`, để lấy `id`, `login`, `name`, `email`, `avatar_url`.
-     - `users.findByProviderAndProviderUserId(GITHUB, githubId)` khớp theo **ID số của GitHub**, nên user đổi username GitHub vẫn là một tài khoản.
+     - Gọi **`UserService.loginWithGithub(githubId, login, name, email, avatarUrl)`** (`UserServiceImpl`, `@Transactional`). Nghiệp vụ nằm ở đây, `GithubOAuth2UserService` chỉ chuyển dữ liệu:
+     - `userRepository.findByProviderAndProviderUserId(GITHUB, githubId)` khớp theo **ID số của GitHub**, nên user đổi username GitHub vẫn là một tài khoản.
      - Nếu là lần đầu:
-       - `adminPolicy.isAdminGithubLogin(login)` (biến `ADMIN_GITHUB_LOGINS`) quyết định role: `{USER, ADMIN}` hoặc `{USER}`.
+       - `isAdminGithubLogin(login)` (biến `ADMIN_GITHUB_LOGINS`) quyết định role: `{USER, ADMIN}` hoặc `{USER}`.
        - `uniqueUsername(login)` thêm hậu tố `-github` nếu trùng với user LOCAL.
-       - `AppUser.github(...)` rồi `users.save()`: **INSERT `app_user` và `app_user_role`**.
+       - `AppUser.github(...)` rồi `userRepository.save()`: **INSERT `app_user` và `app_user_role`**.
      - `user.updateProfile(...)` và `user.markLogin()`: JPA dirty checking **UPDATE `app_user`** (profile, `last_login_at`) khi commit.
      - Trả về `DefaultOAuth2User` với authorities `ROLE_*`, attributes `{microshop_user_id, login}` và **name attribute là `microshop_user_id`**. Từ đây `principal.getName()` là UUID nội bộ.
 4. Nếu thành công:
@@ -134,7 +163,7 @@ Request khớp **chain 1** (`securityMatcher(as.getEndpointsMatcher())`):
 
 1. `POST /login` (`username`, `password`, `_csrf`) đi qua `UsernamePasswordAuthenticationFilter` rồi `DaoAuthenticationProvider`.
 2. Provider gọi **`LocalUserDetailsService.loadUserByUsername()`**:
-   - `users.findByUsername()`, chỉ chấp nhận `provider == LOCAL`.
+   - `userService.findLocalUser(username)`, chỉ chấp nhận `provider == LOCAL`.
    - Trả về `User` chuẩn của Spring (password hash, `disabled = !enabled`, `ROLE_*`).
 3. `DelegatingPasswordEncoder.matches()` đọc prefix `{bcrypt}` rồi so mật khẩu bằng bcrypt.
 4. `UsernamePasswordAuthenticationToken` được lưu vào session. **Principal name là `username`**, không phải UUID.
@@ -221,17 +250,17 @@ Thứ tự bên trong `JwtGenerator.generate(context)`:
      ID token có thêm: azp, nonce, auth_time, sid
    Header: alg = RS256
 
-2. Gọi OAuth2TokenCustomizer<JwtEncodingContext>  (AuthorizationServerConfig.tokenCustomizer)
+2. Gọi OAuth2TokenCustomizer<JwtEncodingContext>  (service/security/JwtTokenCustomizer.customize)
      - Không phải access token / ID token → return
      - Grant client_credentials → roles = ["SERVICE"]
      - Ngược lại resolveUser(principal):
-         principal là OAuth2User (GitHub) → users.findById(UUID)
-         còn lại (form)                    → users.findByUsername(name)
+         principal là OAuth2User (GitHub) → userService.findById(UUID)
+         còn lại (form)                    → userService.findByUsername(name)
        → SELECT app_user + app_user_role (role đọc mới mỗi lần cấp token)
        → ghi đè sub = UUID ; thêm preferred_username, roles (ArrayList, đã sort), name, email, picture
 
 3. NimbusJwtEncoder.encode(header, claims):
-     a. Chọn key: JWKSelector(alg=RS256, kty=RSA) → jwkSource → RSAKey từ SigningKeyStore
+     a. Chọn key: JWKSelector(alg=RS256, kty=RSA) → jwkSource → RSAKey từ SigningKeyService
      b. Header được thêm kid = <kid của khóa>
      c. signingInput = BASE64URL(header) + "." + BASE64URL(payload)
      d. RSASSASigner: chữ ký = RSASSA-PKCS1-v1_5( SHA-256(signingInput), RSA private key 2048-bit )
@@ -290,7 +319,7 @@ Ví dụ `POST /api/orders`, browser gửi cookie `SESSION` và header `X-XSRF-T
        ```
        Ở auth-service, `OAuth2RefreshTokenAuthenticationProvider`:
        - `SELECT ... WHERE refresh_token_value = ?`, kiểm tra còn hạn (8 giờ), chưa bị vô hiệu, đúng client.
-       - Chạy lại `JwtGenerator` và **`tokenCustomizer`**. **Đây là lúc role mới trong DB vào token.**
+       - Chạy lại `JwtGenerator` và **`JwtTokenCustomizer`**. **Đây là lúc role mới trong DB vào token.**
        - `reuseRefreshTokens = false` nên sinh **refresh token mới**, token cũ hết hiệu lực.
        - Sinh ID token mới (vì có scope `openid`).
        - **UPDATE `oauth2_authorization`**.
@@ -356,7 +385,7 @@ ProductClient (HTTP interface) → RestClient
 
 - Xác thực secret bằng bcrypt.
 - `JwtGenerator` tạo token với `sub = "order-service"`.
-- `tokenCustomizer` vào nhánh `CLIENT_CREDENTIALS`, gán `roles = ["SERVICE"]`.
+- `JwtTokenCustomizer` vào nhánh `CLIENT_CREDENTIALS`, gán `roles = ["SERVICE"]`.
 - **INSERT `oauth2_authorization`** với `principal_name = 'order-service'`. Chỉ có access token, không có refresh token.
 
 Sau đó order-service gọi `GET http://product-service:8081/internal/products?ids=...` với header Bearer. product-service verify như mục 10, và `@PreAuthorize("hasRole('SERVICE')")` chỉ cho token dịch vụ đi qua.
@@ -400,7 +429,7 @@ Sau đó order-service gọi `GET http://product-service:8081/internal/products?
 2. **Service phía sau không kiểm tra `aud`.** Mọi JWT do auth-service ký, kể cả token `SERVICE`, đều được chấp nhận, rồi chỉ phân biệt bằng `roles`.
 3. **Role trong session gateway không cập nhật.** Authorities của gateway lấy từ ID token **lúc login**. Admin đổi role thì service phía sau thấy role mới sau lần refresh (tối đa khoảng 5 phút), nhưng rule `/api/admin/**` ở gateway vẫn dùng role cũ cho tới khi đăng nhập lại.
 4. **JWT không thu hồi được tức thì.** Đổi role hoặc khóa user thì token cũ vẫn có hiệu lực tới khi hết hạn (5 phút).
-5. **Cờ `enabled` chưa được kiểm tra đủ chỗ.** `LocalUserDetailsService` có kiểm tra. `GithubOAuth2UserService` và `tokenCustomizer` thì không, nên user GitHub bị disable vẫn đăng nhập được, và refresh token vẫn dùng được.
+5. **Cờ `enabled` chưa được kiểm tra đủ chỗ.** `LocalUserDetailsService` có kiểm tra. `UserServiceImpl.loginWithGithub` và `JwtTokenCustomizer` thì không, nên user GitHub bị disable vẫn đăng nhập được, và refresh token vẫn dùng được.
 6. **Không chặn gỡ admin cuối cùng** trong `PUT /api/admin/users/{id}/roles`.
 7. **Khóa ký và token lưu thô trong DB.** Chưa có key rotation, private key lưu Base64 trong `signing_key`, token lưu dạng TEXT trong `oauth2_authorization`. Production nên dùng KMS hoặc Vault.
 8. **Giá trị mặc định chỉ để học**: `gateway-secret`, `order-service-secret`, `DEMO_USERS_ENABLED=true` (`admin/admin`). Khi deploy thật phải đặt lại qua biến môi trường.

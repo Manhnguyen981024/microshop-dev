@@ -1,4 +1,4 @@
-package com.microshop.auth.user;
+package com.microshop.auth.entity;
 
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -10,14 +10,23 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * User cua MicroShop (bang app_user + app_user_role).
+ * id chinh la claim "sub" trong JWT. Trang thai chi doi qua cac method nghiep vu ben duoi, khong co setter tu do.
+ */
 @Entity
 @Table(name = "app_user")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)   // JPA can constructor rong
 public class AppUser {
 
     @Id
@@ -38,9 +47,11 @@ public class AppUser {
     @Column(nullable = false)
     private AuthProvider provider;
 
+    /** GitHub numeric id (chi co voi provider GITHUB). */
     @Column(name = "provider_user_id")
     private String providerUserId;
 
+    /** Hash dang {bcrypt}... (chi co voi provider LOCAL). */
     @Column(name = "password_hash")
     private String passwordHash;
 
@@ -53,14 +64,12 @@ public class AppUser {
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
+    @Getter(AccessLevel.NONE)   // getter rieng ben duoi: tra ban sao, khong cho sua tu ngoai
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "app_user_role", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
     private Set<Role> roles = EnumSet.noneOf(Role.class);
-
-    protected AppUser() {
-    }
 
     private AppUser(String username, AuthProvider provider, Set<Role> roles) {
         this.id = UUID.randomUUID();
@@ -102,15 +111,7 @@ public class AppUser {
         this.enabled = enabled;
     }
 
-    public UUID getId() { return id; }
-    public String getUsername() { return username; }
-    public String getDisplayName() { return displayName; }
-    public String getEmail() { return email; }
-    public String getAvatarUrl() { return avatarUrl; }
-    public AuthProvider getProvider() { return provider; }
-    public String getPasswordHash() { return passwordHash; }
-    public boolean isEnabled() { return enabled; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getLastLoginAt() { return lastLoginAt; }
-    public Set<Role> getRoles() { return Set.copyOf(roles); }
+    public Set<Role> getRoles() {
+        return Set.copyOf(roles);
+    }
 }

@@ -1,10 +1,9 @@
 package com.microshop.auth.config;
 
-import com.microshop.auth.user.AppUser;
-import com.microshop.auth.user.AppUserRepository;
-import com.microshop.auth.user.Role;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.microshop.auth.entity.Role;
+import com.microshop.auth.service.UserService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -23,29 +22,21 @@ import java.util.EnumSet;
 import java.util.UUID;
 
 /**
- * Khoi tao du lieu lan dau chay:
+ * Khoi tao du lieu lan dau chay (idempotent: chay lai khong tao trung):
  * <ul>
  *   <li>Dang ky 2 OAuth2 client: api-gateway va order-service.</li>
- *   <li>Tao tai khoan demo (neu microshop.auth.demo-users=true).</li>
+ *   <li>Tao tai khoan demo (neu microshop.auth.demo-users=true), qua UserService.</li>
  * </ul>
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class BootstrapData implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(BootstrapData.class);
-
     private final RegisteredClientRepository clients;
-    private final AppUserRepository users;
+    private final UserService userService;
     private final PasswordEncoder passwordEncoder;
     private final AuthProperties props;
-
-    public BootstrapData(RegisteredClientRepository clients, AppUserRepository users,
-                         PasswordEncoder passwordEncoder, AuthProperties props) {
-        this.clients = clients;
-        this.users = users;
-        this.passwordEncoder = passwordEncoder;
-        this.props = props;
-    }
 
     @Override
     @Transactional
@@ -53,8 +44,9 @@ public class BootstrapData implements ApplicationRunner {
         registerGatewayClient();
         registerOrderServiceClient();
         if (props.demoUsers()) {
-            createDemoUser("user", "Demo User", EnumSet.of(Role.USER));
-            createDemoUser("admin", "Demo Admin", EnumSet.of(Role.USER, Role.ADMIN));
+            // demo: password = username
+            userService.createLocalUserIfMissing("user", "Demo User", "user", EnumSet.of(Role.USER));
+            userService.createLocalUserIfMissing("admin", "Demo Admin", "admin", EnumSet.of(Role.USER, Role.ADMIN));
         }
     }
 
@@ -108,13 +100,5 @@ public class BootstrapData implements ApplicationRunner {
                 .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(Duration.ofMinutes(5)).build())
                 .build());
         log.info("Registered OAuth2 client '{}'", cfg.clientId());
-    }
-
-    private void createDemoUser(String username, String displayName, EnumSet<Role> roles) {
-        if (users.existsByUsername(username)) {
-            return;
-        }
-        users.save(AppUser.local(username, displayName, passwordEncoder.encode(username), roles));
-        log.info("Created demo user '{}' (password = username) with roles {}", username, roles);
     }
 }

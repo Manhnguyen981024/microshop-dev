@@ -1,6 +1,6 @@
 package com.microshop.auth.config;
 
-import com.microshop.auth.user.GithubOAuth2UserService;
+import com.microshop.auth.service.security.GithubOAuth2UserService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;

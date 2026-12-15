@@ -1,4 +1,4 @@
-package com.microshop.auth.user;
+package com.microshop.auth.entity;
 
 public enum Role {
     /** Khach hang: xem san pham, gio hang, dat hang, thanh toan. */
