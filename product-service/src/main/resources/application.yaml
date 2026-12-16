@@ -17,6 +17,16 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate      # schema do Flyway quan ly (src/main/resources/db/migration)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Token do auth-service cap: kiem tra "iss" + chu ky (public key lay tu /oauth2/jwks, cache lai)
+          issuer-uri: ${AUTH_PUBLIC_URL:http://localhost:9000}
+          jwk-set-uri: ${AUTH_INTERNAL_URL:http://localhost:9000}/oauth2/jwks
+          # claim "roles": ["ADMIN"] -> authority ROLE_ADMIN -> dung hasRole('ADMIN')
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
   flyway:
     locations: classpath:db/migration
   mvc:

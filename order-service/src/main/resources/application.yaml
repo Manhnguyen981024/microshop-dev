@@ -19,6 +19,28 @@ spring:
       ddl-auto: validate      # schema do Flyway quan ly (src/main/resources/db/migration)
   flyway:
     locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Token do auth-service cap: kiem tra "iss" + chu ky (public key lay tu /oauth2/jwks, cache lai)
+          issuer-uri: ${AUTH_PUBLIC_URL:http://localhost:9000}
+          jwk-set-uri: ${AUTH_INTERNAL_URL:http://localhost:9000}/oauth2/jwks
+          # claim "roles": ["ADMIN"] -> authority ROLE_ADMIN -> dung hasRole('ADMIN')
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
+      client:
+        # order-service tu xin token (client_credentials) de goi product-service
+        registration:
+          order-service:
+            provider: microshop
+            client-id: order-service
+            client-secret: ${ORDER_SERVICE_CLIENT_SECRET:order-service-secret}
+            authorization-grant-type: client_credentials
+            scope: product.read
+        provider:
+          microshop:
+            token-uri: ${AUTH_INTERNAL_URL:http://localhost:9000}/oauth2/token
   mvc:
     problemdetails:
       enabled: true           # loi tra ve application/problem+json (RFC 9457)

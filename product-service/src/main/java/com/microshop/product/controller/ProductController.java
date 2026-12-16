@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,6 +66,7 @@ public class ProductController {
     @Operation(summary = "Tao san pham")
     @ApiResponse(responseCode = "201", description = "Da tao, header Location tro toi san pham moi")
     @ApiResponse(responseCode = "409", description = "SKU da ton tai")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductRequest request) {
         ProductResponse created = productService.create(request);
         var location = ServletUriComponentsBuilder.fromCurrentRequest()
@@ -74,6 +76,7 @@ public class ProductController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Cap nhat san pham (khong doi SKU)")
+    @PreAuthorize("hasRole('ADMIN')")
     public ProductResponse update(@PathVariable UUID id, @Valid @RequestBody ProductRequest request) {
         return productService.update(id, request);
     }
@@ -81,6 +84,7 @@ public class ProductController {
     @DeleteMapping("/{id}")
     @Operation(summary = "Ngung ban san pham (xoa mem)")
     @ApiResponse(responseCode = "204", description = "Da ngung ban")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         productService.delete(id);
         return ResponseEntity.noContent().build();
