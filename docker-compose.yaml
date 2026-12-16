@@ -192,12 +192,15 @@ services:
     environment:
       PRODUCT_SERVICE_URL: http://product-service:8081
       ORDER_SERVICE_URL: http://order-service:8082
+      # Trong container, "localhost" la chinh container gateway -> phai dung ten service docker
+      REDIS_HOST: redis
+      AUTH_INTERNAL_URL: http://auth-service:9000
     ports: ["8080:8080"]
     healthcheck:
       <<: *service-healthcheck
       test: ["CMD", "healthcheck", "8080"]
     # Khong doi service phia sau healthy: gateway van chay, service nao chet thi circuit breaker tra 503
-    depends_on: [product-service, order-service]
+    depends_on: [product-service, order-service, redis, auth-service]
 
 volumes:
   product-db-data:

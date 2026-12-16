@@ -44,6 +44,14 @@ spring:
           # Tam thoi CHUA co xac thuc: gateway chi forward nguyen request (ke ca header X-User-Id).
           # Khi gan lai BFF: them default-filters RemoveRequestHeader=Cookie, SaveSession, TokenRelay, RequestRateLimiter.
           routes:
+            - id: auth-service
+              uri: ${AUTH_INTERNAL_URL:http://localhost:9000}
+              predicates:
+                - Path=/api/users/**,/api/admin/users/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: auth, fallbackUri: "forward:/fallback/auth-service" }
+                  
             - id: product-service
               uri: ${PRODUCT_SERVICE_URL:http://localhost:8081}
               predicates:

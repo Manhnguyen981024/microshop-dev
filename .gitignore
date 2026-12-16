@@ -4,4 +4,4 @@ target/
 .vscode/
 .DS_Store
 .env
-./auth-service-bk
+./auth-service-bk/

@@ -65,7 +65,7 @@ public class SecurityConfig {
                                                   OidcLogoutHandler logoutHandler) {
         return http
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/", "/index.html", "/app.js", "/app.css", "/favicon.ico").permitAll()
+                        .pathMatchers("/", "/index.html", "/assets/**", "/app.js", "/app.css", "/favicon.ico","/favicon.svg").permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/prometheus", "/fallback/**").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/products/**").permitAll()
                         // Defense in depth: chan som o gateway, service phia sau van tu kiem tra lai
