@@ -41,6 +41,18 @@ spring:
           httpclient:
             connect-timeout: 2000      # ms
             response-timeout: 5s
+          default-filters:
+            # Khong de cookie cua browser (session gateway, XSRF) lot xuong service phia sau
+            - RemoveRequestHeader=Cookie
+            # Luu session truoc khi forward (TokenRelay co the vua refresh token)
+            - SaveSession
+            # Lay access token trong session -> header "Authorization: Bearer ..."
+            - TokenRelay=
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 20    # request/giay
+                redis-rate-limiter.burstCapacity: 40
+                key-resolver: "#{@userKeyResolver}"
           # Tam thoi CHUA co xac thuc: gateway chi forward nguyen request (ke ca header X-User-Id).
           # Khi gan lai BFF: them default-filters RemoveRequestHeader=Cookie, SaveSession, TokenRelay, RequestRateLimiter.
           routes:
@@ -69,6 +81,13 @@ spring:
               filters:
                 - name: CircuitBreaker
                   args: { name: order, fallbackUri: "forward:/fallback/order-service" }
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/wallet/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: payment, fallbackUri: "forward:/fallback/payment-service" }
 
             # Swagger tap trung: /v3/api-docs/{service} -> /v3/api-docs cua service do.
             - id: product-api-docs
