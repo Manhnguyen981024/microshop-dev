@@ -6,8 +6,8 @@ Tài liệu mô tả order-service làm gì với dữ liệu ở từng bước
 >
 > | Ký hiệu | Ý nghĩa |
 > |---|---|
-> | ✅ **Đã có** | Đã chạy trong `microshop-dev/order-service`: giỏ hàng, đặt hàng, xem đơn, thanh toán **giả lập** |
-> | 🔜 **Sẽ làm** | Có ở project gốc (`microshop/order-service`), chưa làm ở bản dev: thanh toán thật qua Kafka, payment-service, notification-service, xác thực JWT |
+> | ✅ **Đã có** | Đã chạy trong `microshop-dev/order-service`: giỏ hàng, đặt hàng, xem đơn, thanh toán bất đồng bộ qua Kafka (phía order-service), xác thực JWT |
+> | 🔜 **Sẽ làm** | Có ở project gốc (`microshop/`), chưa làm ở bản dev: payment-service (trừ ví, trả kết quả thanh toán) và notification-service |
 
 ---
 
@@ -15,21 +15,21 @@ Tài liệu mô tả order-service làm gì với dữ liệu ở từng bước
 
 ```mermaid
 flowchart LR
-    C[Client / Swagger] -->|REST, header X-User-Id| O[order-service :8082]
+    C[Client / Gateway] -->|REST, Bearer JWT| O[order-service :8082]
     O -->|REST GET /internal/products| P[product-service :8081]
     O --- ODB[(order_db<br/>cart_item, orders, order_item)]
     P --- PDB[(product_db<br/>product)]
-    O -. "🔜 order-events" .-> K{{Kafka}}
+    O -- "order-events" --> K{{Kafka}}
     K -. "🔜 order-events" .-> PAY[payment-service]
     K -. "🔜 order-events" .-> N[notification-service]
     PAY -. "🔜 payment-events" .-> K
-    K -. "🔜 payment-events" .-> O
+    K -- "payment-events" --> O
 ```
 
 - order-service **chỉ sở hữu** `order_db`. Tên và giá sản phẩm lấy từ product-service qua REST. Hai service không JOIN database của nhau.
 - User hiện tại:
-  - ✅ lấy từ header `X-User-Id` (bắt buộc) và `X-Username` (tùy chọn, mặc định bằng `X-User-Id`).
-  - 🔜 lấy từ claim `sub` và `preferred_username` trong JWT.
+  - ✅ lấy từ JWT do auth-service ký: `userId` = claim `sub`, `username` = claim `preferred_username` (`@AuthenticationPrincipal Jwt`).
+  - `SecurityConfig`: `/api/cart/**`, `/api/orders/**` cần `ROLE_USER`; `/api/admin/**` cần `ROLE_ADMIN`.
 
 ---
 
@@ -118,8 +118,8 @@ Code: `OrderServiceImpl.checkout()`. Toàn bộ bước 1 đến 5 chạy trong 
 | 3 | Tạo `Order` với `status = PENDING_PAYMENT`. Với mỗi dòng giỏ, gọi `addItem()` để chụp tên và giá, rồi cộng `total_amount += unit_price × quantity` | (trong bộ nhớ) |
 | 4 | **`INSERT INTO orders`** (1 dòng), rồi **`INSERT INTO order_item`** (mỗi sản phẩm 1 dòng, nhờ `cascade = ALL`) | `orders`, `order_item` |
 | 5 | **`DELETE FROM cart_item WHERE user_id = ?`**: xóa giỏ | `cart_item` |
-| 6 | Commit, trả **201 Created** + header `Location: /api/orders/{id}` | |
-| 7 | 🔜 Sau khi commit, publish **`OrderPlaced`** lên topic `order-events` | Kafka |
+| 6 | Commit, trả **201 Created** + header `Location: /api/orders/{id}`. Tăng counter `microshop.orders.placed` | |
+| 7 | ✅ Sau khi commit, publish **`OrderPlaced`** lên topic `order-events` | Kafka |
 
 Ví dụ dữ liệu sau khi đặt 2 bàn phím và 3 chuột:
 
@@ -136,31 +136,22 @@ cart_item:   (đã xóa hết dòng của user-1)
 |---|---|---|
 | `GET /api/orders` | `SELECT ... FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50` (có index `idx_orders_user`) | `order_item` được load kèm (`FetchType.EAGER`) |
 | `GET /api/orders/{id}` | `SELECT ... WHERE id = ? AND user_id = ?` | Đơn của người khác trả **404** để không lộ là đơn đó tồn tại |
-| `GET /api/admin/orders` | `SELECT ... ORDER BY created_at DESC LIMIT 100` | 🔜 sau này chỉ cho role ADMIN |
+| `GET /api/admin/orders` | `SELECT ... ORDER BY created_at DESC LIMIT 100` | ✅ chỉ role ADMIN |
 
 ### 3.4. Thanh toán: `POST /api/orders/{id}/payment`
 
-#### ✅ Hiện tại: giả lập (`MockPaymentServiceImpl`)
+Code: `OrderServiceImpl.requestPayment()`, kết quả xử lý ở `PaymentEventListener` → `markPaid()` / `markPaymentFailed()`.
 
-| # | Hành động |
-|---|---|
-| 1 | `SELECT ... FROM orders WHERE id = ? AND user_id = ?`. Không thấy thì trả **404** |
-| 2 | Trả **200** `text/plain`: `Thanh toan thanh cong` |
-
-Bản giả lập **không ghi gì vào DB**: đơn vẫn ở `PENDING_PAYMENT`, không trừ tiền, không phát event.
-
-#### 🔜 Sẽ làm: thanh toán thật, bất đồng bộ qua Kafka
-
-| # | Hành động | Bảng / Topic |
-|---|---|---|
-| 1 | `SELECT` đơn của user. Đơn đang không cho phép thanh toán (ví dụ đã `PAID`) thì trả **409** | `orders` |
-| 2 | **`UPDATE orders SET status = 'PAYMENT_PROCESSING', version = version + 1 WHERE id = ? AND version = ?`** | `orders` |
-| 3 | Commit, trả **202 Accepted**. Kết quả chưa có ngay, nên client phải polling `GET /api/orders/{id}` | |
-| 4 | Sau khi commit, publish **`PaymentRequested`** | `order-events` |
-| 5 | payment-service trừ ví, rồi publish **`PaymentSucceeded`** hoặc **`PaymentFailed`** | `payment-events` |
-| 6 | order-service nhận kết quả: **`UPDATE orders SET status = 'PAID'`**, hoặc **`'PAYMENT_FAILED', failure_reason = ?`** | `orders` |
-| 7 | Sau khi commit, publish **`OrderPaid`** hoặc **`OrderPaymentFailed`** | `order-events` |
-| 8 | notification-service lưu thông báo cho user | `notification` (notification_db) |
+| # | Hành động | Bảng / Topic | Trạng thái |
+|---|---|---|---|
+| 1 | `SELECT ... WHERE id = ? AND user_id = ?`. Không thấy thì **404**. Đơn đang không cho phép thanh toán (ví dụ đã `PAID`) thì **409** (`ConflictException`) | `orders` | ✅ |
+| 2 | **`UPDATE orders SET status = 'PAYMENT_PROCESSING', version = version + 1 WHERE id = ? AND version = ?`** | `orders` | ✅ |
+| 3 | Commit, trả **202 Accepted** kèm đơn (`PAYMENT_PROCESSING`). Kết quả chưa có ngay, nên client phải polling `GET /api/orders/{id}` | | ✅ |
+| 4 | Sau khi commit, publish **`PaymentRequested`** | `order-events` | ✅ |
+| 5 | payment-service trừ ví, rồi publish **`PaymentSucceeded`** hoặc **`PaymentFailed`** | `payment-events` | 🔜 chưa có payment-service |
+| 6 | order-service nhận kết quả: **`UPDATE orders SET status = 'PAID'`**, hoặc **`'PAYMENT_FAILED', failure_reason = ?`** | `orders` | ✅ |
+| 7 | Sau khi commit, publish **`OrderPaid`** hoặc **`OrderPaymentFailed`** | `order-events` | ✅ |
+| 8 | notification-service lưu thông báo cho user | `notification` (notification_db) | 🔜 |
 
 ---
 
@@ -179,9 +170,9 @@ stateDiagram-v2
 | Trạng thái | Ý nghĩa | Vào trạng thái này khi nào | Ai cập nhật |
 |---|---|---|---|
 | `PENDING_PAYMENT` | Đã đặt, chờ thanh toán | `POST /api/orders` thành công (lúc INSERT) | ✅ `OrderServiceImpl.checkout()` |
-| `PAYMENT_PROCESSING` | Đã gửi yêu cầu sang payment-service, đang chờ kết quả | `POST /api/orders/{id}/payment` | 🔜 `requestPayment()` |
-| `PAID` | Đã trừ tiền thành công. **Trạng thái cuối**, không đổi được nữa | Nhận event `PaymentSucceeded` | 🔜 `PaymentEventListener` gọi `markPaid()` |
-| `PAYMENT_FAILED` | Trừ tiền thất bại (ví dụ ví không đủ tiền). Lý do lưu ở `failure_reason` | Nhận event `PaymentFailed` | 🔜 `PaymentEventListener` gọi `markPaymentFailed()` |
+| `PAYMENT_PROCESSING` | Đã gửi yêu cầu sang payment-service, đang chờ kết quả | `POST /api/orders/{id}/payment` | ✅ `OrderServiceImpl.requestPayment()` |
+| `PAID` | Đã trừ tiền thành công. **Trạng thái cuối**, không đổi được nữa | Nhận event `PaymentSucceeded` | ✅ `PaymentEventListener` gọi `markPaid()` |
+| `PAYMENT_FAILED` | Trừ tiền thất bại (ví dụ ví không đủ tiền). Lý do lưu ở `failure_reason` | Nhận event `PaymentFailed` | ✅ `PaymentEventListener` gọi `markPaymentFailed()` |
 
 **Quy tắc chuyển trạng thái** nằm ở `OrderStatus.canMoveTo()`, và `Order.moveTo()` kiểm tra quy tắc này trước khi đổi:
 
@@ -200,9 +191,9 @@ Mỗi lần đổi trạng thái, `updated_at` được cập nhật và `versio
 
 ---
 
-## 5. Message (event) 🔜
+## 5. Message (event)
 
-Ở bản dev chưa có phần này. Mô tả theo project gốc.
+Phía order-service đã có đủ (✅). payment-service và notification-service chưa có ở bản dev (🔜).
 
 ### 5.1. Topic
 
@@ -272,7 +263,7 @@ order-service publish bằng `@TransactionalEventListener(phase = AFTER_COMMIT)`
 
 ---
 
-## 6. Sequence tổng thể (đích 🔜)
+## 6. Sequence tổng thể (phần của payment-service và notification-service còn 🔜)
 
 ```mermaid
 sequenceDiagram
@@ -310,9 +301,11 @@ sequenceDiagram
 
 | HTTP | Khi nào |
 |---|---|
-| 400 | Thiếu header `X-User-Id`, `quantity` ngoài khoảng 1..99, `productId` null |
+| 400 | `quantity` ngoài khoảng 1..99, `productId` null |
+| 401 | Thiếu Bearer token, hoặc token sai chữ ký, sai `iss`, hết hạn |
+| 403 | Token hợp lệ nhưng thiếu role (`USER` cho giỏ, đơn; `ADMIN` cho `/api/admin/**`) |
 | 404 | Đơn không tồn tại hoặc của user khác; sửa số lượng sản phẩm không có trong giỏ |
-| 409 | 🔜 Thanh toán đơn đang ở trạng thái không cho phép (ví dụ đã `PAID`) |
+| 409 | Thanh toán đơn đang ở trạng thái không cho phép (ví dụ đã `PAID` hoặc đang `PAYMENT_PROCESSING`) |
 | 422 | Giỏ trống khi đặt hàng; sản phẩm không tồn tại hoặc ngừng bán |
 | 503 | product-service chết hoặc trả lời chậm (timeout kết nối 2 giây, đọc 3 giây) |
 
@@ -323,10 +316,10 @@ Body lỗi theo chuẩn RFC 9457 (ProblemDetail), ví dụ:
 
 ---
 
-## 8. Việc cần làm để đi từ ✅ lên 🔜
+## 8. Việc còn lại
 
-1. Thêm Kafka vào `docker-compose.yaml`. Trong order-service thêm `events/` (`OrderEvent`, `PaymentEvent`, `Topics`), `OrderEventPublisher` (AFTER_COMMIT) và `PaymentEventListener`.
-2. Thay `MockPaymentServiceImpl` bằng bản thật: chuyển đơn sang `PAYMENT_PROCESSING`, publish `PaymentRequested`, trả 202. Controller không cần sửa vì chỉ phụ thuộc interface `PaymentService`.
-3. Thêm `markPaid()` và `markPaymentFailed()` vào `OrderService`.
-4. Dựng payment-service (ví, `wallet`, `wallet_transaction`) và notification-service.
-5. Gắn xác thực: auth-service cấp JWT. Thay header `X-User-Id` bằng claim `sub`. order-service gọi product-service bằng token `client_credentials`.
+Phía order-service đã xong: Kafka event, `PaymentEventListener`, thanh toán thật (`requestPayment()`, trả 202), `markPaid()` / `markPaymentFailed()`, xác thực JWT.
+
+1. Dựng payment-service (ví, `wallet`, `wallet_transaction`): nghe `PaymentRequested`, trừ ví, publish `PaymentSucceeded` / `PaymentFailed`. Trước khi có service này, đơn sẽ đứng ở `PAYMENT_PROCESSING`.
+2. Dựng notification-service: nghe `OrderPlaced`, `OrderPaid`, `OrderPaymentFailed`.
+3. Thêm auth-service vào `docker-compose.yaml` để order-service lấy được JWKS và token `client_credentials`.

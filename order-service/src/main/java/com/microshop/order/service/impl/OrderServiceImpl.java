@@ -8,13 +8,15 @@ import com.microshop.order.entity.CartItem;
 import com.microshop.order.entity.Order;
 import com.microshop.order.entity.OrderStatus;
 import com.microshop.order.event.OrderEvent;
+import com.microshop.order.exception.ConflictException;
 import com.microshop.order.exception.InvalidRequestException;
 import com.microshop.order.exception.NotFoundException;
 import com.microshop.order.messaging.OrderEventPublisher;
 import com.microshop.order.repository.CartItemRepository;
 import com.microshop.order.repository.OrderRepository;
 import com.microshop.order.service.OrderService;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +31,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class OrderServiceImpl implements OrderService {
 
@@ -37,6 +38,17 @@ public class OrderServiceImpl implements OrderService {
     private final CartItemRepository cartItemRepository;
     private final ProductClient productClient;
     private final OrderEventPublisher events;
+    /** Custom metric: microshop_orders_placed_total (Prometheus) / microshop.orders.placed (/actuator/metrics). */
+    private final Counter ordersPlaced;
+
+    public OrderServiceImpl(OrderRepository orderRepository, CartItemRepository cartItemRepository,
+                            ProductClient productClient, OrderEventPublisher events, MeterRegistry metrics) {
+        this.orderRepository = orderRepository;
+        this.cartItemRepository = cartItemRepository;
+        this.productClient = productClient;
+        this.events = events;
+        this.ordersPlaced = Counter.builder("microshop.orders.placed").description("So don hang da dat").register(metrics);
+    }
 
     @Override
     @Transactional
@@ -59,6 +71,7 @@ public class OrderServiceImpl implements OrderService {
         }
         orderRepository.save(order);
         cartItemRepository.deleteByUserId(userId);
+        ordersPlaced.increment();
 
         log.info("Order {} placed by {} total={}", order.getId(), username, order.getTotalAmount());
         events.publish(new OrderEvent.OrderPlaced(UUID.randomUUID(), order.getId(), userId, username,
@@ -80,6 +93,21 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public List<OrderResponse> findAll() {
         return orderRepository.findTop100ByOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
+    }
+
+    /** Gui yeu cau thanh toan qua Kafka. Ket qua tra ve BAT DONG BO (client polling GET /api/orders/{id}). */
+    @Override
+    @Transactional
+    public OrderResponse requestPayment(UUID orderId, String userId) {
+        Order order = orderRepository.findByIdAndUserId(orderId, userId)
+                .orElseThrow(() -> new NotFoundException("Order " + orderId + " not found"));
+        if (!order.moveTo(OrderStatus.PAYMENT_PROCESSING, null)) {
+            throw new ConflictException("Order dang o trang thai " + order.getStatus() + ", khong the thanh toan");
+        }
+        log.info("Order {} request payment {}", orderId, order.getTotalAmount());
+        events.publish(new OrderEvent.PaymentRequested(UUID.randomUUID(), order.getId(), userId,
+                order.getTotalAmount(), Instant.now()));
+        return toResponse(order);
     }
 
     @Override

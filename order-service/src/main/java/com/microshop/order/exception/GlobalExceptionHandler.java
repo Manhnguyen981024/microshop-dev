@@ -10,7 +10,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 /**
  * Doi exception thanh HTTP status, body dang RFC 9457 Problem Details.
- * Loi validate (@Valid) va thieu header X-User-Id da duoc ResponseEntityExceptionHandler xu ly san -> 400.
+ * Loi validate (@Valid) da duoc ResponseEntityExceptionHandler xu ly san -> 400.
  */
 @Slf4j
 @RestControllerAdvice
@@ -24,6 +24,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidRequestException.class)
     ProblemDetail invalid(InvalidRequestException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail conflict(ConflictException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     /** product-service chet, qua cham, hoac tra loi loi. */

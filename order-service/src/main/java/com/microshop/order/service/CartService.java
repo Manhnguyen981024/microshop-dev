@@ -4,7 +4,7 @@ import com.microshop.order.dto.CartResponse;
 
 import java.util.UUID;
 
-/** Gio hang cua 1 user. Moi method nhan userId (tam thoi lay tu header X-User-Id). */
+/** Gio hang cua 1 user. Moi method nhan userId (claim "sub" cua JWT). */
 public interface CartService {
 
     /** Gio hang kem ten, gia moi nhat lay tu product-service. */

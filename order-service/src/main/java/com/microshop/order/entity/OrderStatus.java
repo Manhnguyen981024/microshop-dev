@@ -3,15 +3,13 @@ package com.microshop.order.entity;
 import java.util.Set;
 
 /**
- * Vong doi don hang (giu nguyen nhu project goc de sau nay noi payment that):
  * <pre>
- *  POST /api/orders          (thanh toan)                 (ket qua tu payment-service)
+ *  POST /api/orders           POST /api/orders/{id}/payment        Kafka: PaymentSucceeded
  *  ----------------> PENDING_PAYMENT ----------> PAYMENT_PROCESSING ----------> PAID
  *                                                       |   ^
- *                                                       v   |  thanh toan lai
+ *                               Kafka: PaymentFailed    v   |  thanh toan lai (sau khi nap tien)
  *                                                  PAYMENT_FAILED
  * </pre>
- * Hien tai payment chua implement nen don moi luon o PENDING_PAYMENT.
  */
 public enum OrderStatus {
     PENDING_PAYMENT,

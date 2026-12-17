@@ -1,0 +1,65 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Chay trong IDE: DB o localhost:5436 (docker compose up -d payment-db)
+    # Chay trong docker compose: DB_HOST=payment-db, DB_PORT=5432
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5436}/payment_db
+    username: ${DB_USER:payment_svc}
+    password: ${DB_PASSWORD:payment_pwd}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate      # schema do Flyway quan ly (src/main/resources/db/migration)
+  flyway:
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Token do auth-service cap: kiem tra "iss" + chu ky (public key lay tu /oauth2/jwks, cache lai)
+          issuer-uri: ${AUTH_PUBLIC_URL:http://localhost:9000}
+          jwk-set-uri: ${AUTH_INTERNAL_URL:http://localhost:9000}/oauth2/jwks
+          # claim "roles": ["ADMIN"] -> authority ROLE_ADMIN -> dung hasRole('ADMIN')
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
+  mvc:
+    problemdetails:
+      enabled: true           # loi tra ve application/problem+json (RFC 9457)
+  kafka:
+    # Chay trong IDE: localhost:9092 (docker compose up -d kafka)
+    # Chay trong docker compose: KAFKA_BOOTSTRAP=kafka:29092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all               # chi coi la gui xong khi broker da ghi
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+microshop:
+  wallet:
+    initial-balance: 20000000     # moi user moi co san 20 trieu (demo). Laptop 25.99 trieu -> thieu tien
+    max-top-up: 50000000
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

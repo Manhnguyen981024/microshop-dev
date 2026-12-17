@@ -45,7 +45,7 @@ public class Order {
     @Column(name = "failure_reason")
     private String failureReason;
 
-    /** Optimistic lock: 2 request cung sua 1 order -> 1 cai bi loi thay vi ghi de am tham. */
+    /** Optimistic lock: 2 request/event cung sua 1 order -> 1 cai bi loi thay vi ghi de am tham. */
     @Version
     @Getter(AccessLevel.NONE)
     private long version;
@@ -75,7 +75,7 @@ public class Order {
         totalAmount = totalAmount.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
     }
 
-    /** @return false neu khong chuyen duoc trang thai (vd: don da PAID). */
+    /** @return false neu khong chuyen duoc (event den tre/trung) -> bo qua, khong nem loi. */
     public boolean moveTo(OrderStatus next, String reason) {
         if (!status.canMoveTo(next)) {
             return false;

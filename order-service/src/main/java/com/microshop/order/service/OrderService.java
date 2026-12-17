@@ -23,6 +23,14 @@ public interface OrderService {
     /** 100 don gan nhat cua moi user (trang quan tri). */
     List<OrderResponse> findAll();
 
+    /**
+     * Gui yeu cau thanh toan qua Kafka: PENDING_PAYMENT / PAYMENT_FAILED -> PAYMENT_PROCESSING, phat PaymentRequested.
+     * Ket qua tra ve BAT DONG BO (client polling GET /api/orders/{id}).
+     * @throws com.microshop.order.exception.NotFoundException khong co hoac la don cua nguoi khac
+     * @throws com.microshop.order.exception.ConflictException don dang o trang thai khong the thanh toan (vd: PAID)
+     */
+    OrderResponse requestPayment(UUID orderId, String userId);
+
     /** Kafka PaymentSucceeded: PAYMENT_PROCESSING -> PAID, phat OrderPaid. Sai trang thai thi bo qua. */
     void markPaid(UUID orderId, BigDecimal amount);
 

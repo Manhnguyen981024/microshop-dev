@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Swagger UI: http://localhost:8082/swagger-ui.html, OpenAPI JSON: /v3/api-docs.
- * Tam thoi chua co xac thuc: user hien tai lay tu header X-User-Id (nhap tren Swagger).
+ * User hien tai lay tu JWT (Bearer token do auth-service cap), khong con header X-User-Id.
  */
 @Configuration
 public class OpenApiConfig {
@@ -21,7 +21,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Order Service API")
                         .version("1.0")
-                        .description("Gio hang va don hang. Chua co xac thuc: truyen user qua header X-User-Id."))
+                        .description("Gio hang, dat hang, thanh toan (202 Accepted, xu ly bat dong bo qua Kafka)."))
                 .servers(List.of(new Server().url("/")));
     }
 }
