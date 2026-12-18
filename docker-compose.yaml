@@ -166,6 +166,7 @@ services:
     environment:
       <<: *service-env
       DB_HOST: product-db
+      AUTH_INTERNAL_URL: http://auth-service:9000        # lay JWKS de verify JWT (iss van la http://localhost:9000)
     ports: ["8081:8081"]
     healthcheck:
       <<: *service-healthcheck
