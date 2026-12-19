@@ -1,0 +1,56 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: notification-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Chay trong IDE: DB o localhost:5437 (docker compose up -d notification-db)
+    # Chay trong docker compose: DB_HOST=notification-db, DB_PORT=5432
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5437}/notification_db
+    username: ${DB_USER:notification_svc}
+    password: ${DB_PASSWORD:notification_pwd}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate      # schema do Flyway quan ly (src/main/resources/db/migration)
+  flyway:
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Token do auth-service cap: kiem tra "iss" + chu ky (public key lay tu /oauth2/jwks, cache lai)
+          issuer-uri: ${AUTH_PUBLIC_URL:http://localhost:9000}
+          jwk-set-uri: ${AUTH_INTERNAL_URL:http://localhost:9000}/oauth2/jwks
+          # claim "roles": ["ADMIN"] -> authority ROLE_ADMIN -> dung hasRole('ADMIN')
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
+  kafka:
+    # Chay trong IDE: localhost:9092 (docker compose up -d kafka)
+    # Chay trong docker compose: KAFKA_BOOTSTRAP=kafka:29092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
