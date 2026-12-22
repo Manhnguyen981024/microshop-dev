@@ -88,6 +88,13 @@ spring:
               filters:
                 - name: CircuitBreaker
                   args: { name: payment, fallbackUri: "forward:/fallback/payment-service" }
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/notifications/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: payment, fallbackUri: "forward:/fallback/payment-service" }
 
             # Swagger tap trung: /v3/api-docs/{service} -> /v3/api-docs cua service do.
             - id: product-api-docs

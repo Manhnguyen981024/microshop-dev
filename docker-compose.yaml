@@ -97,6 +97,15 @@ services:
     ports: ["5436:5432"]
     volumes: [payment-db-data:/var/lib/postgresql]
 
+  notification-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: notification_svc
+      POSTGRES_PASSWORD: notification_pwd
+    ports: [ "5437:5432" ]
+    volumes: [ notification-db-data:/var/lib/postgresql ]
+
   # ---------------------------------------------------------------- infrastructure
   redis:
     image: redis:8-alpine
@@ -216,6 +225,8 @@ services:
     environment:
       PRODUCT_SERVICE_URL: http://product-service:8081
       ORDER_SERVICE_URL: http://order-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
       # Trong container, "localhost" la chinh container gateway -> phai dung ten service docker
       REDIS_HOST: redis
       AUTH_INTERNAL_URL: http://auth-service:9000
@@ -226,9 +237,97 @@ services:
     # Khong doi service phia sau healthy: gateway van chay, service nao chet thi circuit breaker tra 503
     depends_on: [product-service, order-service, redis, auth-service]
 
+  notification-service:
+    <<: *service
+    build: ./notification-service
+    environment:
+      <<: *service-env
+      DB_HOST: notification-db
+      KAFKA_BOOTSTRAP: kafka:29092                       # listener INTERNAL cua kafka
+      AUTH_INTERNAL_URL: http://auth-service:9000        # lay JWKS de verify JWT (iss van la http://localhost:9000)
+    ports: [ "8084:8083" ]
+    healthcheck:
+      <<: *service-healthcheck
+      test: [ "CMD", "healthcheck", "8083" ]
+    depends_on:
+      notification-db: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  # Logs: container stdout --> Filebeat --> Logstash --> Elasticsearch --> Kibana
+  elasticsearch:
+    image: elasticsearch:9.5.5
+    profiles: [observability]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"          # chi cho demo local
+      # Laptop sinh vien hay day o dia (>90%) -> ES khoa shard, Kibana treo. Tat nguong cho demo.
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    mem_limit: 1g
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports: ["9200:9200"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  logstash:
+    image: logstash:9.5.5
+    profiles: [observability]
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      XPACK_MONITORING_ENABLED: "false"
+    volumes:
+      - ./docker/logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  filebeat:
+    image: elastic/filebeat:9.5.5
+    profiles: [observability]
+    user: root                                  # can quyen doc docker.sock va log container
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./docker/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on: [logstash]
+
+  kibana:
+    image: kibana:9.5.5
+    profiles: [observability]
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports: ["5601:5601"]
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+  # Chay 1 lan: tao data view "microshop-logs-*" trong Kibana de vao Discover la thay log
+  kibana-setup:
+    image: curlimages/curl:8.17.0
+    profiles: [ observability ]
+    restart: "no"
+    depends_on:
+      kibana: { condition: service_healthy }
+    command:
+      - sh
+      - -c
+      - >-
+        curl -s -o /dev/null -w 'HTTP %{http_code}' -X POST http://kibana:5601/api/data_views/data_view
+        -H 'kbn-xsrf: true' -H 'Content-Type: application/json'
+        -d '{"override":true,"data_view":{"id":"microshop-logs","title":"microshop-logs-*","name":"MicroShop logs","timeFieldName":"@timestamp"}}'
+        && echo ' -> data view OK'
 volumes:
   product-db-data:
   order-db-data:
   auth-db-data:
   payment-db-data:
   kafkadata:
+  notification-db-data:
+  esdata:
