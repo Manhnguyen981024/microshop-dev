@@ -74,3 +74,12 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  structured:
+    format:
+      # Bat LOG_FORMAT=ecs -> log JSON chuan ECS cho Filebeat/Logstash/Elasticsearch (khong can grok).
+      # MDC (orderId, eventId, eventType trong Kafka listener) tu dong thanh field rieng.
+      console: ${LOG_FORMAT:}
+  level:
+    com.microshop: ${LOG_LEVEL_APP:INFO}

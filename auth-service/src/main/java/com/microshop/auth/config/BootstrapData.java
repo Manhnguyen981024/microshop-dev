@@ -41,6 +41,7 @@ public class BootstrapData implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        log.info("action=BOOTSTRAP_START demoUsers={}", props.demoUsers());
         registerGatewayClient();
         registerOrderServiceClient();
         if (props.demoUsers()) {
@@ -48,6 +49,7 @@ public class BootstrapData implements ApplicationRunner {
             userService.createLocalUserIfMissing("user", "Demo User", "user", EnumSet.of(Role.USER));
             userService.createLocalUserIfMissing("admin", "Demo Admin", "admin", EnumSet.of(Role.USER, Role.ADMIN));
         }
+        log.info("action=BOOTSTRAP_DONE");
     }
 
     /**
@@ -57,6 +59,7 @@ public class BootstrapData implements ApplicationRunner {
     private void registerGatewayClient() {
         var cfg = props.gateway();
         if (clients.findByClientId(cfg.clientId()) != null) {
+            log.info("action=OAUTH2_CLIENT_EXISTS clientId={} note=SKIP_REGISTER", cfg.clientId());
             return;
         }
         clients.save(RegisteredClient.withId(UUID.randomUUID().toString())
@@ -81,13 +84,14 @@ public class BootstrapData implements ApplicationRunner {
                         .reuseRefreshTokens(false)                      // refresh token rotation
                         .build())
                 .build());
-        log.info("Registered OAuth2 client '{}'", cfg.clientId());
+        log.info("action=OAUTH2_CLIENT_REGISTERED clientId={}", cfg.clientId());
     }
 
     /** order-service goi product-service: dung token cua CHINH order-service (khong co user). */
     private void registerOrderServiceClient() {
         var cfg = props.orderService();
         if (clients.findByClientId(cfg.clientId()) != null) {
+            log.info("action=OAUTH2_CLIENT_EXISTS clientId={} note=SKIP_REGISTER", cfg.clientId());
             return;
         }
         clients.save(RegisteredClient.withId(UUID.randomUUID().toString())
@@ -99,6 +103,6 @@ public class BootstrapData implements ApplicationRunner {
                 .scope("product.read")
                 .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(Duration.ofMinutes(5)).build())
                 .build());
-        log.info("Registered OAuth2 client '{}'", cfg.clientId());
+        log.info("action=OAUTH2_CLIENT_REGISTERED clientId={}", cfg.clientId());
     }
 }

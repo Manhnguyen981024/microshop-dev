@@ -18,23 +18,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail notFound(NotFoundException ex) {
+        log.warn("action=HTTP_ERROR status=404 error=\"{}\"", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(InvalidRequestException.class)
     ProblemDetail invalid(InvalidRequestException ex) {
+        log.warn("action=HTTP_ERROR status=422 error=\"{}\"", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
     @ExceptionHandler(ConflictException.class)
     ProblemDetail conflict(ConflictException ex) {
+        log.warn("action=HTTP_ERROR status=409 error=\"{}\"", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     /** product-service chet, qua cham, hoac tra loi loi. */
     @ExceptionHandler(RestClientException.class)
     ProblemDetail downstream(RestClientException ex) {
-        log.error("Goi product-service that bai: {}", ex.getMessage());
+        log.error("action=HTTP_ERROR status=503 target=product-service error=\"{}\"", ex.getMessage(), ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Khong goi duoc product-service, vui long thu lai sau.");
     }

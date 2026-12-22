@@ -18,7 +18,7 @@ public class FallbackController {
 
     @RequestMapping("/fallback/{service}")
     ResponseEntity<ProblemDetail> fallback(@PathVariable String service) {
-        log.warn("Fallback: {} khong phan hoi", service);
+        log.warn("action=GATEWAY_FALLBACK targetService={} status=503 reason=CIRCUIT_BREAKER_OR_TIMEOUT", service);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 service + " tạm thời không phản hồi, vui lòng thử lại sau.");
         problem.setTitle("Service Unavailable");

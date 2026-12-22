@@ -18,12 +18,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ProductNotFoundException.class)
     ProblemDetail notFound(ProductNotFoundException ex) {
+        log.warn("action=HTTP_ERROR status=404 error=\"{}\"", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(DuplicateSkuException.class)
     ProblemDetail duplicate(DuplicateSkuException ex) {
-        log.warn(ex.getMessage());
+        log.warn("action=HTTP_ERROR status=409 error=\"{}\"", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 }

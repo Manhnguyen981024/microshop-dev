@@ -1,6 +1,6 @@
 package com.microshop.gateway.controller;
 
-
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @RestController
 public class GatewayController {
 
@@ -21,6 +22,7 @@ public class GatewayController {
                 .filter(a -> a.startsWith("ROLE_"))
                 .map(a -> a.substring(5))
                 .sorted().toList();
+        log.info("action=GATEWAY_ME userId={} username={} roles={}", user.getSubject(), user.getPreferredUsername(), roles);
         return Map.of(
                 "id", user.getSubject(),
                 "username", user.getPreferredUsername(),

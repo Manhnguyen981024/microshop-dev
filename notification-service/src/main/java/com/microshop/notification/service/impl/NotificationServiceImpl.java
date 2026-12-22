@@ -26,15 +26,19 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional(readOnly = true)
     public List<NotificationResponse> findMine(String userId) {
-        return notifications.findTop30ByUserIdOrderByCreatedAtDesc(userId).stream()
+        List<NotificationResponse> result = notifications.findTop30ByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(NotificationServiceImpl::toResponse)
                 .toList();
+        log.info("action=NOTIFICATION_LIST_MINE userId={} resultCount={}", userId, result.size());
+        return result;
     }
 
     @Override
     @Transactional
     public void handle(OrderEvent event) {
         if (notifications.existsByEventId(event.eventId())) {
+            log.warn("action=NOTIFICATION_DUPLICATE_EVENT eventId={} orderId={} eventType={} note=SKIP",
+                    event.eventId(), event.orderId(), event.getClass().getSimpleName());
             return;   // event giao lai -> bo qua
         }
         switch (event) {
@@ -44,16 +48,19 @@ public class NotificationServiceImpl implements NotificationService {
                     "Đơn " + shortId(e) + " đã thanh toán " + VND.format(e.amount()) + " đ. Cảm ơn " + e.username() + "!");
             case OrderEvent.OrderPaymentFailed e -> save(e, "PAYMENT_FAILED", "Thanh toán thất bại",
                     "Đơn " + shortId(e) + ": " + e.reason() + ". Hãy nạp thêm tiền và thử lại.");
-            case OrderEvent.PaymentRequested _ -> {
+            case OrderEvent.PaymentRequested _ ->
                 // event noi bo giua order va payment, khong bao cho user
-            }
+                    log.debug("action=NOTIFICATION_IGNORED eventId={} orderId={} eventType=PaymentRequested",
+                            event.eventId(), event.orderId());
         }
     }
 
     private void save(OrderEvent event, String type, String title, String message) {
-        notifications.save(new Notification(event.userId(), event.orderId(), type, title, message, event.eventId()));
+        Notification saved = notifications.save(
+                new Notification(event.userId(), event.orderId(), type, title, message, event.eventId()));
         // Thuc te: gui email (SMTP/SES), push notification, SMS... O day chi ghi log.
-        log.info("[NOTIFY user={}] {} - {}", event.userId(), title, message);
+        log.info("action=NOTIFICATION_SENT notificationId={} userId={} orderId={} eventId={} type={} title=\"{}\" message=\"{}\"",
+                saved.getId(), event.userId(), event.orderId(), event.eventId(), type, title, message);
     }
 
     private static String shortId(OrderEvent event) {

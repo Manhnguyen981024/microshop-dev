@@ -3,6 +3,7 @@ package com.microshop.auth.service.security;
 import com.microshop.auth.entity.AppUser;
 import com.microshop.auth.service.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
@@ -19,6 +20,7 @@ import java.util.Map;
  * Lop nay chi "dich" profile GitHub sang tham so cua UserService (nghiep vu tao/cap nhat user nam o do),
  * roi tra ve principal cho Spring Security. Cac service phia sau KHONG bao gio thay token cua GitHub.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
@@ -30,6 +32,7 @@ public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
 
     @Override
     public OAuth2User loadUser(OAuth2UserRequest request) {
+        log.info("action=OAUTH2_LOAD_USER_START provider={}", request.getClientRegistration().getRegistrationId());
         OAuth2User github = delegate.loadUser(request);   // goi https://api.github.com/user
         Map<String, Object> attrs = github.getAttributes();
         String login = (String) attrs.get("login");
@@ -43,6 +46,8 @@ public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
 
         // Principal name = id noi bo cua user (xem JwtTokenCustomizer).
         // Chi giu vai thuoc tinh, dung DefaultOAuth2User (kieu chuan) de serialize duoc vao oauth2_authorization.
+        log.info("action=OAUTH2_LOAD_USER_SUCCESS provider=github githubLogin={} userId={} roles={}",
+                login, user.getId(), user.getRoles());
         Map<String, Object> attributes = new HashMap<>();
         attributes.put(USER_ID_ATTRIBUTE, user.getId().toString());
         attributes.put("login", login);

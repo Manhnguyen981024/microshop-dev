@@ -3,6 +3,7 @@ package com.microshop.auth.service.security;
 import com.microshop.auth.entity.AppUser;
 import com.microshop.auth.service.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
@@ -32,6 +33,7 @@ import java.util.stream.Collectors;
  * </pre>
  * Role duoc doc lai tu DB moi lan cap token -> admin doi role, user nhan quyen moi o lan refresh token ke tiep.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
@@ -49,10 +51,14 @@ public class JwtTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         // Service goi service (client_credentials): khong co user, chi co role SERVICE
         if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
             context.getClaims().claim("roles", new ArrayList<>(List.of("SERVICE")));
+            log.info("action=TOKEN_ISSUED grantType=client_credentials tokenType={} clientId={} roles=[SERVICE]",
+                    context.getTokenType().getValue(), context.getRegisteredClient().getClientId());
             return;
         }
 
-        resolveUser(context.getPrincipal()).ifPresent(user -> context.getClaims().claims(claims -> {
+        String grantType = context.getAuthorizationGrantType().getValue();
+        String clientId = context.getRegisteredClient().getClientId();
+        resolveUser(context.getPrincipal()).ifPresentOrElse(user -> context.getClaims().claims(claims -> {
             claims.put("sub", user.getId().toString());
             claims.put("preferred_username", user.getUsername());
             // ArrayList (khong dung List.of / toList): claim duoc luu vao bang oauth2_authorization bang Jackson,
@@ -62,7 +68,10 @@ public class JwtTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
             putIfNotNull(claims, "name", user.getDisplayName());
             putIfNotNull(claims, "email", user.getEmail());
             putIfNotNull(claims, "picture", user.getAvatarUrl());
-        }));
+            log.info("action=TOKEN_ISSUED grantType={} tokenType={} clientId={} userId={} username={} roles={}",
+                    grantType, context.getTokenType().getValue(), clientId, user.getId(), user.getUsername(), user.getRoles());
+        }), () -> log.warn("action=TOKEN_CUSTOMIZE_USER_NOT_FOUND grantType={} clientId={} principal={}",
+                grantType, clientId, context.getPrincipal().getName()));
     }
 
     /** GitHub login: principal name = user id (xem GithubOAuth2UserService). Form login: principal name = username. */

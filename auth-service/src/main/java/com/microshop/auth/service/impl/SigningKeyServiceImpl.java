@@ -35,7 +35,10 @@ public class SigningKeyServiceImpl implements SigningKeyService {
     @Transactional
     public RSAKey getOrCreateSigningKey() {
         return signingKeyRepository.findFirstByOrderByCreatedAtDesc()
-                .map(SigningKeyServiceImpl::toRsaKey)
+                .map(key -> {
+                    log.info("action=SIGNING_KEY_LOADED kid={} createdAt={}", key.getKid(), key.getCreatedAt());
+                    return toRsaKey(key);
+                })
                 .orElseGet(this::createAndStore);
     }
 
@@ -49,9 +52,10 @@ public class SigningKeyServiceImpl implements SigningKeyService {
                     Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()),    // X.509
                     Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()),   // PKCS#8
                     Instant.now()));
-            log.info("Generated new RSA signing key kid={}", kid);
+            log.info("action=SIGNING_KEY_GENERATED kid={} algorithm=RSA keySize=2048", kid);
             return new RSAKey.Builder((RSAPublicKey) pair.getPublic()).privateKey(pair.getPrivate()).keyID(kid).build();
         } catch (Exception e) {
+            log.error("action=SIGNING_KEY_GENERATE_FAILED error=\"{}\"", e.getMessage(), e);
             throw new IllegalStateException("Cannot generate RSA key", e);
         }
     }

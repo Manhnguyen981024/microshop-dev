@@ -30,21 +30,32 @@ public class OrderEventPublisher {
 
     /** Goi trong transaction nghiep vu: chi "ghi nho" event, chua gui. */
     public void publish(OrderEvent event) {
+        log.info("action=KAFKA_PUBLISH_QUEUED topic={} eventType={} eventId={} orderId={} userId={} note=WAIT_DB_COMMIT",
+                Topics.ORDER_EVENTS, eventType(event), event.eventId(), event.orderId(), event.userId());
         springEvents.publishEvent(event);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void sendAfterCommit(OrderEvent event) {
         // Key = orderId: moi event cua cung 1 order vao cung partition -> giu dung thu tu
-        kafka.send(Topics.ORDER_EVENTS, event.orderId().toString(), json.writeValueAsString(event))
+        String key = event.orderId().toString();
+        String type = eventType(event);
+        log.info("action=KAFKA_PUBLISH_START topic={} key={} eventType={} eventId={} orderId={} userId={}",
+                Topics.ORDER_EVENTS, key, type, event.eventId(), event.orderId(), event.userId());
+        kafka.send(Topics.ORDER_EVENTS, key, json.writeValueAsString(event))
                 .whenComplete((result, ex) -> {
                     if (ex != null) {
-                        log.error("Failed to publish {} for order {}", event.getClass().getSimpleName(), event.orderId(), ex);
+                        log.error("action=KAFKA_PUBLISH_FAILED topic={} key={} eventType={} eventId={} orderId={} error=\"{}\"",
+                                Topics.ORDER_EVENTS, key, type, event.eventId(), event.orderId(), ex.getMessage(), ex);
                     } else {
-                        log.info("Published {} for order {} -> {}-{}@{}", event.getClass().getSimpleName(), event.orderId(),
-                                result.getRecordMetadata().topic(), result.getRecordMetadata().partition(),
-                                result.getRecordMetadata().offset());
+                        var meta = result.getRecordMetadata();
+                        log.info("action=KAFKA_PUBLISH_SUCCESS topic={} partition={} offset={} key={} eventType={} eventId={} orderId={}",
+                                meta.topic(), meta.partition(), meta.offset(), key, type, event.eventId(), event.orderId());
                     }
                 });
+    }
+
+    private static String eventType(OrderEvent event) {
+        return event.getClass().getSimpleName();
     }
 }
