@@ -44,8 +44,11 @@ x-postgres: &postgres
 x-service: &service
   restart: unless-stopped
   mem_limit: 512m
+  labels:
+    microshop.logs: "true"          # Filebeat autodiscover chi doc log container co label nay (docker/filebeat/filebeat.yml)
   environment: &service-env
     DB_PORT: "5432"                 # trong mang docker moi Postgres deu nghe 5432; DB_HOST dat rieng tung service
+    LOG_FORMAT: ecs                 # log JSON chuan ECS -> Logstash parse thanh field (level, service, traceId, MDC...)
 
 # Healthcheck chung: script healthcheck.sh trong image goi /actuator/health; chi can doi port trong "test".
 x-service-healthcheck: &service-healthcheck
@@ -230,6 +233,7 @@ services:
       # Trong container, "localhost" la chinh container gateway -> phai dung ten service docker
       REDIS_HOST: redis
       AUTH_INTERNAL_URL: http://auth-service:9000
+      LOG_FORMAT: ecs               # khong ke thua *service-env (gateway khong co DB) -> khai bao rieng
     ports: ["8080:8080"]
     healthcheck:
       <<: *service-healthcheck
@@ -300,6 +304,10 @@ services:
     profiles: [observability]
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      # Co dinh ngon ngu UI. Kibana 9.x mac dinh i18n.locales = moi ngon ngu ho tro va chon theo
+      # Accept-Language/cookie cua trinh duyet: khong co tieng Viet -> lay ngon ngu ke tiep (vd: fr) -> UI tieng Phap.
+      # Chi cho phep "en" thi luon ra tieng Anh. (i18n.locale cu da doi ten thanh i18n.defaultLocale, mac dinh "en".)
+      I18N_LOCALES: '["en"]'
     ports: ["5601:5601"]
     depends_on:
       elasticsearch: { condition: service_healthy }

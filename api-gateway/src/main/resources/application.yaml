@@ -8,6 +8,11 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: 6379
+  session:
+    # Session (chua OAuth2 token) luu o Redis -> chay nhieu instance gateway van giu dang nhap
+    timeout: 30m
+    redis:
+      namespace: microshop:gateway:session
   security:
     oauth2:
       client:

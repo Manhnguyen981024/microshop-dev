@@ -33,6 +33,7 @@ public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
     @Override
     public OAuth2User loadUser(OAuth2UserRequest request) {
         log.info("action=OAUTH2_LOAD_USER_START provider={}", request.getClientRegistration().getRegistrationId());
+        log.info("action=OAUTH2_LOAD_USER_START access_token={}", request.getAccessToken().getTokenValue());
         OAuth2User github = delegate.loadUser(request);   // goi https://api.github.com/user
         Map<String, Object> attrs = github.getAttributes();
         String login = (String) attrs.get("login");
